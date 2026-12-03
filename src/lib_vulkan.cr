@@ -2,7 +2,17 @@
 
 # No initialization or platform libraries beyond the Vulkan loader.
 
-@[Link("vulkan")]
+# Windows links the loader's import library, vulkan-1.lib, from the LunarG
+# Vulkan SDK (found through VULKAN_SDK) or from CRYSTAL_LIBRARY_PATH; the
+# loader DLL, vulkan-1.dll, ships with GPU drivers.
+{% if flag?(:win32) %}
+  {% if sdk = env("VULKAN_SDK") %}
+    @[Link(ldflags: {{ "/LIBPATH:\"" + sdk + "\\Lib\"" }})]
+  {% end %}
+  @[Link("vulkan-1", dll: "vulkan-1.dll")]
+{% else %}
+  @[Link("vulkan")]
+{% end %}
 
 lib LibVulkan
 
