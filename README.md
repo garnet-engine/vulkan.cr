@@ -26,6 +26,32 @@ Descriptors accept keyword initialization and normal property assignment. Array 
 
 `device.map_memory(memory, size)` returns a checked `MappedMemory`. Its `read` returns owned bytes, `write` copies bytes into the mapping, and `close` unmaps it. Callers remain responsible for Vulkan synchronization and noncoherent memory flush/invalidation.
 
+## Platform setup
+
+Linux links `libvulkan` (`libvulkan-dev`). macOS links `libvulkan` from the LunarG SDK or Homebrew's `vulkan-loader` over MoltenVK. Enable `VK_KHR_portability_enumeration` there, as [the compute spec](spec/api_spec.cr) does.
+
+### Windows
+
+Windows links the loader's import library, `vulkan-1.lib`, with the MSVC toolchain. The loader DLL, `vulkan-1.dll`, ships with GPU drivers and the Vulkan runtime.
+
+1. Install the [LunarG Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). The installer sets `VULKAN_SDK`, for example `C:\VulkanSDK\1.4.321.1`.
+2. Build with `VULKAN_SDK` set. The bindings then pass `/LIBPATH:"%VULKAN_SDK%\Lib"` to the linker, so no other link flags are needed. Without the variable, add the directory that holds `vulkan-1.lib` to `CRYSTAL_LIBRARY_PATH`. Separate its entries with `;`.
+3. At run time, `vulkan-1.dll` must be on `PATH` or next to the executable. Crystal copies it beside the executable when it finds the DLL at build time.
+
+```powershell
+$env:VULKAN_SDK = "C:\VulkanSDK\1.4.321.1"
+crystal build examples/version.cr -o bin/version.exe
+.\bin\version.exe   # Vulkan instance version 1.4.x
+```
+
+On a machine without a GPU, install Mesa's lavapipe software driver from [mesa-dist-win](https://github.com/pal1000/mesa-dist-win). Register its manifest with the loader:
+
+```powershell
+reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v C:\path\to\mesa\x64\lvp_icd.x86_64.json /t REG_DWORD /d 0 /f
+```
+
+The loader ignores `VK_DRIVER_FILES` for elevated processes, so use the registry on CI runners and in administrator shells. The Windows CI job installs the SDK and lavapipe this way, then runs the full spec suite.
+
 ## Ownership and native interoperability
 
 Resources created through the typed API own their native handles. Ordinary Crystal references express ownership: queues retain in-flight submissions, submissions retain command buffers and synchronization objects, command buffers retain recorded resources, and resources retain their native parents. Finalizers release native handles directly. There is no global cleanup registry or separate reference-counting graph.
