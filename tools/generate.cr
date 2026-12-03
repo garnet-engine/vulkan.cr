@@ -1,6 +1,20 @@
 # Generate direct C bindings from a Vulkan SDK Clang JSON AST.
 require "./support"
 
+LINK_ANNOTATIONS = <<-CRYSTAL
+  # Windows links the loader's import library, vulkan-1.lib, from the LunarG
+  # Vulkan SDK (found through VULKAN_SDK) or from CRYSTAL_LIBRARY_PATH; the
+  # loader DLL, vulkan-1.dll, ships with GPU drivers.
+  {% if flag?(:win32) %}
+    {% if sdk = env("VULKAN_SDK") %}
+      @[Link(ldflags: {{ "/LIBPATH:\\"" + sdk + "\\\\Lib\\"" }})]
+    {% end %}
+    @[Link("vulkan-1", dll: "vulkan-1.dll")]
+  {% else %}
+    @[Link("vulkan")]
+  {% end %}
+  CRYSTAL
+
 class VulkanBindingsGenerator
   include GeneratorSupport
   @base = Path[__DIR__].parent
@@ -106,7 +120,7 @@ class VulkanBindingsGenerator
         end
       end
     end
-    lines = ["# Generated from Vulkan C headers by tools/generate.cr; edit the manifests to extend.", "# No initialization or platform libraries beyond the Vulkan loader.", "@[Link(\"vulkan\")]", "lib LibVulkan"]
+    lines = ["# Generated from Vulkan C headers by tools/generate.cr; edit the manifests to extend.", "# No initialization or platform libraries beyond the Vulkan loader.", LINK_ANNOTATIONS, "lib LibVulkan"]
     emit = ->(name : String) do
       v, suffix = constants[name]
       lines << "  #{name[3..]} = #{v}_#{suffix}"

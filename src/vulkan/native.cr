@@ -459,8 +459,14 @@ module Vulkan
 end
 
 lib LibVulkanHostMemory
-  fun posix_memalign(address : Void**, alignment : LibC::SizeT, size : LibC::SizeT) : Int32
-  fun free(address : Void*)
+  {% if flag?(:win32) %}
+    # The MSVC runtime has no posix_memalign; aligned blocks need _aligned_free.
+    fun aligned_malloc = _aligned_malloc(size : LibC::SizeT, alignment : LibC::SizeT) : Void*
+    fun aligned_free = _aligned_free(address : Void*)
+  {% else %}
+    fun posix_memalign(address : Void**, alignment : LibC::SizeT, size : LibC::SizeT) : Int32
+    fun free(address : Void*)
+  {% end %}
 end
 
 module Vulkan
@@ -469,13 +475,28 @@ module Vulkan
     getter size : UInt64
 
     def initialize(@size, alignment : UInt64)
-      code = LibVulkanHostMemory.posix_memalign(out address, Math.max(alignment, sizeof(Void*)).to_u64, size)
-      raise "Host allocation failed" unless code == 0
-      @address = address
+      @address = allocate_aligned(size, Math.max(alignment, sizeof(Void*).to_u64))
+    end
+
+    private def allocate_aligned(size : UInt64, alignment : UInt64) : Void*
+      {% if flag?(:win32) %}
+        address = LibVulkanHostMemory.aligned_malloc(size, alignment)
+        raise "Host allocation failed" if address.null?
+        address
+      {% else %}
+        code = LibVulkanHostMemory.posix_memalign(out address, alignment, size)
+        raise "Host allocation failed" unless code == 0
+        address
+      {% end %}
     end
 
     def close
-      LibVulkanHostMemory.free(@address)
+      return if @address.null?
+      {% if flag?(:win32) %}
+        LibVulkanHostMemory.aligned_free(@address)
+      {% else %}
+        LibVulkanHostMemory.free(@address)
+      {% end %}
       @address = Pointer(Void).null
     end
 
